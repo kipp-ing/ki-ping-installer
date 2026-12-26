@@ -377,3 +377,76 @@ class Umgebung:
 
     def projekt_id(self, projekt):
         return min(self.git(projekt, "rev-list", "--max-parents=0", "HEAD").split())
+
+
+# Quell-Repos und release.py (docs/testkonzept.md, „Testumgebung Release“)
+
+RELEASE_PY = CLIENT / "release.py"
+METHODE_QUELLE = "methode/paket/ki-ping"
+
+
+def git_env():
+    """Git ohne Benutzer- und Systemkonfiguration (keine Signaturpflicht, keine Hooks)."""
+    return {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@test.invalid",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@test.invalid"}
+
+
+def quell_git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], env=git_env(),
+                          capture_output=True, text=True, check=True).stdout
+
+
+def quelle_taggen(repo, dateien, tag):
+    """Schreibt {pfad: (bytes, rechte)} ins Repo (legt es an, wenn nötig), committet, setzt den Tag."""
+    repo = Path(repo)
+    if not (repo / ".git").exists():
+        repo.mkdir(parents=True, exist_ok=True)
+        quell_git(repo, "init", "-q")
+    for pfad, (inhalt, rechte) in dateien.items():
+        p = repo / pfad
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(inhalt)
+        p.chmod(rechte)
+    quell_git(repo, "add", "-A")
+    quell_git(repo, "commit", "-q", "--allow-empty", "-m", tag)
+    quell_git(repo, "tag", tag)
+    return repo
+
+
+def hook_quelle(fassung, allowed_signers, py=None):
+    """Hook-Quelle (ki-ping-installer): ki-ping.py und allowed_signers an der Wurzel."""
+    py = (py if py is not None else b"#!/usr/bin/env python3\n") + f"# Quelle {fassung}\r\n".encode()
+    return {"ki-ping.py": (py, 0o755), "allowed_signers": (allowed_signers, 0o644)}
+
+
+def methode_quelle(fassung):
+    """Methoden-Quelle (ki-ping-schulung): das Paket wie heute unter methode/paket/ki-ping/."""
+    q = METHODE_QUELLE
+    return {
+        f"{q}/AGENTS.md": (f"# AGENTS.md Vorlage {fassung}\n".encode(), 0o644),
+        f"{q}/ki-ping.md": (f"# KI Ping: Stand\r\n\r\nphase: struktur\r\n# {fassung}\r\n".encode(), 0o644),
+        f"{q}/README.md": (b"# Paket\n", 0o644),
+        f"{q}/.claude/settings.json": (b"{}\n", 0o644),
+        f"{q}/.claude/hooks/ki-ping.py": (b"#!/usr/bin/env python3\n", 0o755),
+        f"{q}/.claude/skills/ki-ping/SKILL.md": (f"# Skill ki-ping {fassung}\r\n".encode(), 0o644),
+        f"{q}/.claude/skills/ki-ping/phasen/x.md": (f"# Phase x {fassung}\n".encode(), 0o644),
+    }
+
+
+def release_ordner(ordner, allowed_signers):
+    """Wie das öffentliche Repo: Git mit release.py, ki-ping.py und eigenem allowed_signers
+    (Testschlüssel), Tag hook-v1."""
+    dateien = {q.name: (q.read_bytes(), 0o755) for q in (RELEASE_PY, HOOK_PY) if q.exists()}
+    dateien["allowed_signers"] = (allowed_signers, 0o644)
+    return quelle_taggen(ordner, dateien, "hook-v1")
+
+
+def release(ordner, art, fassung, quelle, schluessel, aus):
+    """release.py <art> <N> --quelle --schluessel --aus (spec/05 „Release bei Jan“), ohne --hochladen.
+    Gibt (CompletedProcess, Paketpfad, Signaturpfad) zurück; Signatur als <paket>.sig (ssh-keygen)."""
+    r = subprocess.run([PY, str(Path(ordner) / "release.py"), art, str(fassung), "--quelle", str(quelle),
+                        "--schluessel", str(schluessel), "--aus", str(aus)],
+                       env=git_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    paket = Path(aus) / f"{art}-{fassung}.tar.gz"
+    return r, paket, Path(str(paket) + ".sig")

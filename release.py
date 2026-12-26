@@ -80,13 +80,20 @@ def gz(daten):
     return b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff" + roh + struct.pack("<II", zlib.crc32(daten), len(daten) & 0xFFFFFFFF)
 
 
+def neuester_hook(repo, unter=None):
+    """Neuester Tag hook-v<k> im Repo, mit unter nur k < unter; None ohne solchen Tag."""
+    nummern = [int(t[6:]) for t in git(repo, "tag", "-l", "hook-v*").decode().split() if t[6:].isdigit()]
+    nummern = [k for k in nummern if unter is None or k < unter]
+    return f"refs/tags/hook-v{max(nummern)}" if nummern else None
+
+
 def signers(art, quelle, n):
-    """allowed_signers aus dem Repo: hook aus seinem Tag, methode aus dem neuesten hook-v* dieses Repos, sonst main."""
+    """allowed_signers, das die Nutzer gerade haben: hook aus dem vorigen hook-v*-Tag (erste Fassung: aus dem eigenen),
+    methode aus dem neuesten hook-v* dieses Repos, sonst main."""
     if art == "hook":
-        return git(quelle, "show", f"refs/tags/hook-v{n}:allowed_signers")
-    tags = [t for t in git(HIER, "tag", "-l", "hook-v*").decode().split() if t[6:].isdigit()]
-    ref = f"refs/tags/{max(tags, key=lambda t: int(t[6:]))}" if tags else "main"
-    return git(HIER, "show", f"{ref}:allowed_signers")
+        ref = neuester_hook(quelle, n) or f"refs/tags/hook-v{n}"
+        return git(quelle, "show", f"{ref}:allowed_signers")
+    return git(HIER, "show", f"{neuester_hook(HIER) or 'main'}:allowed_signers")
 
 
 def gegenpruefen(art, n, daten, sig, erlaubt):

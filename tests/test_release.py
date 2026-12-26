@@ -235,3 +235,49 @@ def test_R8_allowed_signers_kein_anderer_weg(u, fall):
     r = lauf.ausfuehren()
     assert r.returncode == 0, r.stderr
     assert (u.konfig / "allowed_signers").read_bytes() == vorher
+
+
+def test_R1_mit_verzeichniseintraegen(lauf):
+    """Wie ein normal gebautes tar: Ordner als eigene Einträge."""
+    u = lauf.u
+    dateien = {n: (b, 0o644) for n, b in tar_dateien(lauf.paket()).items()}
+    ordner = sorted({"/".join(n.split("/")[:i]) for n in dateien for i in range(1, n.count("/") + 1)})
+    paket = paket_bauen(dateien, sonder=[sonder(o + "/", "ordner") for o in ordner])
+    lauf.anbieten(paket)
+    r = lauf.ausfuehren()
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert u.fassung(lauf.art) == lauf.fassung
+    assert dateien_unter(u.konfig / lauf.art) == tar_dateien(paket)
+
+
+@pytest.mark.parametrize("fall", ["ohne", "doppelt"])
+def test_R4_manifest_fehlt_oder_doppelt(lauf, fall):
+    dateien = {n: (b, 0o644) for n, b in tar_dateien(lauf.paket()).items()}
+    manifest = dateien.pop("MANIFEST.json")[0]
+    extra = [] if fall == "ohne" else [sonder("MANIFEST.json", "datei", inhalt=manifest),
+                                       sonder("MANIFEST.json", "datei", inhalt=manifest)]
+    lauf.anbieten(paket_bauen(dateien, sonder=extra))
+    lauf.ausfuehren()
+    lauf.nicht_installiert()
+
+
+def test_R4_methode_ohne_skills(u, weg):
+    lauf = Lauf(u, weg, "methode")
+    dateien = {n: (b, 0o644) for n, b in tar_dateien(lauf.paket()).items() if not n.startswith(SKILLS + "/")}
+    lauf.anbieten(paket_bauen(dateien))
+    lauf.ausfuehren()
+    lauf.nicht_installiert()
+
+
+def test_R7_doppelter_pfad(lauf):
+    u = lauf.u
+    dateien = {n: (b, 0o644) for n, b in tar_dateien(lauf.paket()).items()}
+    name = sorted(n for n in dateien if n != "MANIFEST.json")[0]
+    inhalt = dateien.pop(name)[0]
+    extra = [sonder(name, "datei", inhalt=inhalt), sonder(name, "datei", inhalt=b"zweiter Inhalt\n")]
+    lauf.anbieten(paket_bauen(dateien, sonder=extra))
+    lauf.ausfuehren()
+    lauf.nicht_installiert()
+    if lauf.weg == "installer":
+        erlaubt = {"lizenz.json", "allowed_signers"}
+        assert {p.name for p in u.konfig.iterdir()} <= erlaubt

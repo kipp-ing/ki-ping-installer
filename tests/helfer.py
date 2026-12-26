@@ -89,13 +89,13 @@ def paket_bauen(dateien, art=None, fassung=None, manifest=None, sonder=()):
         manifest = {"art": art, "fassung": fassung}
     if manifest is not None:
         dateien["MANIFEST.json"] = (json.dumps(manifest).encode(), 0o644)
-    eintraege = [(n, d) for n, d in dateien.items()] + [(i.name, i) for i in sonder]
+    eintraege = [(n, d) for n, d in dateien.items()] + [(i.name.rstrip("/"), i) for i in sonder]
     roh = io.BytesIO()
     with gzip.GzipFile(fileobj=roh, mode="wb", mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.PAX_FORMAT) as tar:
             for name, d in sorted(eintraege, key=lambda e: e[0]):
                 if isinstance(d, tarfile.TarInfo):
-                    tar.addfile(d)
+                    tar.addfile(d, io.BytesIO(d.inhalt) if d.size else None)
                     continue
                 inhalt, rechte = d
                 info = tarfile.TarInfo(name)
@@ -108,13 +108,22 @@ def paket_bauen(dateien, art=None, fassung=None, manifest=None, sonder=()):
     return roh.getvalue()
 
 
-def sonder(name, typ, ziel=""):
-    """TarInfo ohne Inhalt: typ 'symlink', 'hardlink' oder 'datei' (leer)."""
-    info = tarfile.TarInfo(name)
+class Eintrag(tarfile.TarInfo):
+    """TarInfo mit Inhalt (ohne __slots__)."""
+
+
+def sonder(name, typ, ziel="", inhalt=b""):
+    """Eigener tar-Eintrag: typ 'symlink', 'hardlink', 'ordner' oder 'datei' (mit inhalt)."""
+    info = Eintrag(name)
     info.mtime = 0
     info.uid = info.gid = 0
     info.mode = 0o644
-    if typ == "symlink":
+    info.inhalt = inhalt
+    info.size = len(inhalt) if typ == "datei" else 0
+    if typ == "ordner":
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o755
+    elif typ == "symlink":
         info.type = tarfile.SYMTYPE
         info.linkname = ziel
     elif typ == "hardlink":

@@ -230,3 +230,12 @@ def test_I10_schluessel_nicht_im_projekt(u):
             pfad = os.path.join(wurzel, d)
             with open(pfad, "rb") as f:
                 assert schluessel not in f.read(), pfad
+
+
+@pytest.mark.parametrize("name", sorted(set(WERKZEUGE) - {"copilot"}))
+def test_I5_kaputte_konfiguration_bleibt(u, name):
+    bereit(u, name)
+    kaputt = b'{"hooks": {kaputt\n'
+    u.werkzeug_konfig(name).write_bytes(kaputt)
+    u.installieren(u.stub.code())
+    assert u.werkzeug_konfig(name).read_bytes() == kaputt

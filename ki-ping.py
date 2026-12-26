@@ -269,18 +269,26 @@ def pruefen(art, fassung, paket, sig):
             raise Abgelehnt("MANIFEST.json")
         if fassung <= installiert(art):
             raise Abgelehnt("Fassung")
+        if len({name for name, _ in teile}) != len(teile):
+            raise Abgelehnt("Pfad doppelt")
         for _, t in teile:
             if t.name.startswith("/") or ".." in PurePosixPath(t.name).parts or not (t.isfile() or t.isdir()):
                 raise Abgelehnt(f"Pfad {t.name}")
         neu = Path(tempfile.mkdtemp(dir=KONFIG, prefix=f".{art}-"))
-        for name, t in teile:
-            ziel = neu / name
-            if t.isdir():
-                ziel.mkdir(parents=True, exist_ok=True)
-                continue
-            ziel.parent.mkdir(parents=True, exist_ok=True)
-            ziel.write_bytes(tar.extractfile(t).read())
-            ziel.chmod(0o755 if t.mode & 0o111 else 0o644)
+        try:
+            for name, t in teile:
+                ziel = neu / name
+                if t.isdir():
+                    ziel.mkdir(parents=True, exist_ok=True)
+                    continue
+                ziel.parent.mkdir(parents=True, exist_ok=True)
+                ziel.write_bytes(tar.extractfile(t).read())
+                ziel.chmod(0o755 if t.mode & 0o111 else 0o644)
+            if art == "methode" and not (neu / "skills" / "ki-ping").is_dir():
+                raise Abgelehnt("skills/ki-ping fehlt")
+        except BaseException:
+            aufraeumen(neu)
+            raise
     return neu
 
 
@@ -301,16 +309,19 @@ def tauschen(neu, ziel):
 def ersetzen(art, neu):
     """Geprüftes Paket übernehmen: hook bringt allowed_signers mit (R8), methode die Skills (spec/04)."""
     ziel = KONFIG / art
-    tauschen(neu, ziel)
-    if art == "hook" and (ziel / "allowed_signers").is_file():
+    if art == "hook" and (neu / "allowed_signers").is_file():
         tmp = KONFIG / f".allowed_signers-{secrets.token_hex(4)}"
-        shutil.copyfile(ziel / "allowed_signers", tmp)
+        shutil.copyfile(neu / "allowed_signers", tmp)
+        tauschen(neu, ziel)
         os.replace(tmp, KONFIG / "allowed_signers")
-    if art == "methode":
+    elif art == "methode":
         SKILLS.parent.mkdir(parents=True, exist_ok=True)
         tmp = SKILLS.parent / f".ki-ping-{secrets.token_hex(4)}"
-        shutil.copytree(ziel / "skills" / "ki-ping", tmp)
+        shutil.copytree(neu / "skills" / "ki-ping", tmp)
+        tauschen(neu, ziel)
         tauschen(tmp, SKILLS)
+    else:
+        tauschen(neu, ziel)
 
 
 def aufraeumen(pfad):

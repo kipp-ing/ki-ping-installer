@@ -33,9 +33,26 @@ def json_schreiben(p, daten):
     p.write_text(json.dumps(daten, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
+class Unlesbar(Exception):
+    pass
+
+
+def konfig_lesen(datei):
+    """Vorhandene Konfiguration lesen, nicht lesbar: Unlesbar, damit nichts überschrieben wird (I5)."""
+    if not datei.exists():
+        return {}
+    try:
+        daten = json.loads(datei.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise Unlesbar(datei) from e
+    if not isinstance(daten, dict):
+        raise Unlesbar(datei)
+    return daten
+
+
 def gruppen_eintragen(datei, eintraege):
     """Hooks im Format von Claude Code, Codex, Gemini: {hooks: {Ereignis: [{matcher, hooks: [...]}]}}."""
-    daten = kp.json_lesen(datei)
+    daten = konfig_lesen(datei)
     hooks = daten.setdefault("hooks", {})
     for ereignis, matcher, cmd in eintraege:
         gruppen = hooks.setdefault(ereignis, [])
@@ -71,7 +88,7 @@ def codex():
 
 def cursor():
     datei = HOME / ".cursor" / "hooks.json"
-    daten = kp.json_lesen(datei)
+    daten = konfig_lesen(datei)
     daten.setdefault("version", 1)
     liste = daten.setdefault("hooks", {}).setdefault("sessionStart", [])
     cmd = befehl("cursor", True)
@@ -157,7 +174,11 @@ def main(args):
     eingetragen = []
     for name, ordner, eintragen in WERKZEUGE:
         if (HOME / ordner).is_dir():
-            eintragen()
+            try:
+                eintragen()
+            except Unlesbar as e:
+                print(f"{name} übersprungen: {e.args[0]} ist kein lesbares JSON, bitte von Hand prüfen.")
+                continue
             eingetragen.append(name)
     print(f"Installiert: Hook Fassung {kp.installiert('hook')}, Methode Fassung {kp.installiert('methode')}. "
           f"Hook eingetragen für: {', '.join(eingetragen) or 'kein Werkzeug gefunden'}.")

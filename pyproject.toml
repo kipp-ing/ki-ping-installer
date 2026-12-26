@@ -1,0 +1,14 @@
+[project]
+name = "ki-ping-installer-tests"
+version = "0"
+requires-python = ">=3.9"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv]
+package = false

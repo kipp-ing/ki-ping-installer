@@ -1,0 +1,179 @@
+"""Hook: spec/04-hook.md, H1–H7."""
+import json
+import re
+import shutil
+
+import pytest
+from helfer import (
+    ALT_PAKET,
+    HOOK_PY,
+    SKILLS,
+    abbild,
+    dateien_unter,
+    sha256,
+    tar_dateien,
+    text,
+)
+
+GESPERRT = "keine neuen Inhalte, die Methode läuft weiter"
+
+
+def zustand(u):
+    return abbild(u.konfig, u.home / ".agents")
+
+
+def start(u, projekt, **kw):
+    return u.hook("SessionStart", projekt, start=True, **kw)
+
+
+# H1: Vergleich mit dem Hook im Paket heute (.claude/hooks/ki-ping.py), nur ausgeführt.
+H1_EREIGNISSE = [
+    ("SessionStart", True, {}),
+    ("UserPromptSubmit", False, {}),
+    ("SubagentStart", False, {}),
+    ("PreToolUse", False, {"tool_name": "Write", "tool_input": {"file_path": "AGENTS.md", "content": "x"}}),
+    ("PreToolUse", False, {"tool_name": "Edit",
+                           "tool_input": {"file_path": "ki-ping.md", "old_string": "phase: umsetzung",
+                                          "new_string": "phase: abnahme"}}),
+]
+
+
+@pytest.mark.parametrize("ereignis,mit_start,daten", H1_EREIGNISSE,
+                         ids=[f"{e[0]}-{i}" for i, e in enumerate(H1_EREIGNISSE)])
+def test_H1_ohne_lizenz_wie_heute(u, ereignis, mit_start, daten):
+    alt = ALT_PAKET / ".claude" / "hooks" / "ki-ping.py"
+    if not alt.exists():
+        pytest.skip(f"alter Hook fehlt: {alt}")
+    u.hook_py.parent.mkdir(parents=True)
+    shutil.copy(HOOK_PY, u.hook_py)
+    p = u.projekt()
+    sitzung = {"session_id": "h1", **daten}
+    alt_temp, neu_temp = u.tmp / "temp-alt", u.tmp / "temp-neu"
+    alt_temp.mkdir()
+    neu_temp.mkdir()
+    r_alt, _ = u.hook(ereignis, p, daten=sitzung, skript=alt, env={"TMPDIR": str(alt_temp)})
+    r_neu, _ = u.hook(ereignis, p, start=mit_start, daten=sitzung, env={"TMPDIR": str(neu_temp)})
+    assert r_neu.returncode == 0, r_neu.stderr
+    assert r_neu.stdout == r_alt.stdout
+    assert not u.stub.anfragen
+    assert not u.lizenz_json.exists()
+
+
+@pytest.mark.parametrize("fall", ["commit", "mehrere_wurzeln", "ohne_commit", "kein_git"])
+def test_H2_meldung(installiert, fall):
+    u = installiert
+    p = u.projekt(commit=fall in ("commit", "mehrere_wurzeln"), git=fall != "kein_git")
+    if fall == "mehrere_wurzeln":
+        erste = u.git(p, "rev-parse", "--abbrev-ref", "HEAD")
+        u.git(p, "checkout", "-q", "--orphan", "zweite")
+        (p / "b.txt").write_text("b")
+        u.git(p, "add", "-A")
+        u.git(p, "commit", "-q", "-m", "zweite Wurzel")
+        u.git(p, "checkout", "-q", erste)
+        u.git(p, "merge", "-q", "--allow-unrelated-histories", "-m", "zusammen", "zweite")
+        assert len(u.git(p, "rev-list", "--max-parents=0", "HEAD").split()) == 2
+    r, _ = start(u, p)
+    assert r.returncode == 0, r.stderr
+    meldungen = u.stub.api("/api/melden")
+    assert len(meldungen) == 1
+    m = meldungen[0]
+    assert m["kopf"]["authorization"] == f"Bearer {u.stub.schluessel[0]}"
+    assert u.stub.schluessel[0] not in m["pfad"]
+    body = json.loads(m["body"])
+    assert set(body) == {"projekt", "geraet", "hook", "methode"}
+    assert body["geraet"] == sha256(u.stub.salt + u.geraete_id())
+    assert (body["hook"], body["methode"]) == (1, 1)
+    if fall in ("commit", "mehrere_wurzeln"):
+        assert body["projekt"] == sha256(u.stub.salt + u.projekt_id(p))
+    else:
+        assert body["projekt"] in ("", None)
+
+
+@pytest.mark.parametrize("ereignis,daten", [
+    ("UserPromptSubmit", {"prompt": "hallo"}),
+    ("SubagentStart", {}),
+    ("PreToolUse", {"tool_name": "Write", "tool_input": {"file_path": "x.txt", "content": "x"}}),
+])
+def test_H3_kein_netz_ohne_start(installiert, ereignis, daten):
+    u = installiert
+    u.veroeffentlichen("hook", 2)
+    u.veroeffentlichen("methode", 2)
+    p = u.projekt()
+    r, _ = u.hook(ereignis, p, daten=daten)
+    assert r.returncode == 0, r.stderr
+    assert not u.stub.anfragen
+
+
+def ohne_lizenz_ausgabe(u, p):
+    weg = u.lizenz_json.with_name("lizenz.json.weg")
+    u.lizenz_json.rename(weg)
+    try:
+        r, _ = start(u, p)
+    finally:
+        weg.rename(u.lizenz_json)
+    return r.stdout
+
+
+@pytest.mark.parametrize("fall", ["langsam", "kein_server", "fehler", "paket_langsam"])
+def test_H4_server_antwortet_nicht(installiert, fall):
+    u = installiert
+    u.veroeffentlichen("hook", 2)
+    u.veroeffentlichen("methode", 2)
+    p = u.projekt()
+    erwartet = ohne_lizenz_ausgabe(u, p)
+    u.stub.anfragen.clear()
+    vorher = zustand(u)
+    if fall == "langsam":
+        u.stub.verzoegerung = 6
+    elif fall == "kein_server":
+        u.stub.stop()
+    elif fall == "fehler":
+        u.stub.fehler = 500
+    else:
+        u.stub.verzoegerung_paket = 6
+    r, dauer = start(u, p)
+    assert dauer < 3.5, f"{dauer:.1f} s"
+    assert r.returncode == 0, r.stderr
+    assert r.stdout == erwartet
+    assert zustand(u) == vorher
+
+
+def test_H5_neue_methode(installiert):
+    u = installiert
+    neu, _ = u.veroeffentlichen("methode", 2)
+    p = u.projekt()
+    r, _ = start(u, p)
+    assert r.returncode == 0, r.stderr
+    assert u.fassung("methode") == 2
+    skills = {n[len(SKILLS) + 1:]: b for n, b in tar_dateien(neu).items() if n.startswith(SKILLS + "/")}
+    assert dateien_unter(u.skills) == skills
+    assert re.search(r"fassung\W*2", text(r.stdout), re.IGNORECASE), r.stdout
+
+
+@pytest.mark.parametrize("status", ["gesperrt", "abgelaufen"])
+def test_H6_gesperrt_abgelaufen(installiert, status):
+    u = installiert
+    hook_neu, _ = u.veroeffentlichen("hook", 2)
+    u.veroeffentlichen("methode", 2)
+    u.stub.status = status
+    methode_vorher = abbild(u.konfig / "methode", u.home / ".agents")
+    p = u.projekt()
+    r, _ = start(u, p)
+    assert r.returncode == 0, r.stderr
+    assert status in text(r.stdout) and GESPERRT in text(r.stdout), r.stdout
+    assert abbild(u.konfig / "methode", u.home / ".agents") == methode_vorher
+    assert u.fassung("hook") == 2
+    assert dateien_unter(u.konfig / "hook") == tar_dateien(hook_neu)
+
+
+def test_H7_projektdateien_bleiben(installiert):
+    u = installiert
+    u.veroeffentlichen("hook", 2)
+    u.veroeffentlichen("methode", 2)
+    p = u.projekt()
+    (p / "AGENTS.md").write_bytes(b"# Eigene Regeln\r\n")
+    vorher = {n: (p / n).read_bytes() for n in ("AGENTS.md", "ki-ping.md")}
+    r, _ = start(u, p)
+    assert r.returncode == 0, r.stderr
+    assert (u.fassung("hook"), u.fassung("methode")) == (2, 2)
+    assert {n: (p / n).read_bytes() for n in vorher} == vorher

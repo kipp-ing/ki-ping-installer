@@ -31,7 +31,7 @@ def erwartet(art, quelle):
     erg = {}
     for pfad, d in quelle.items():
         rest = pfad[len(q):]
-        if rest in ("AGENTS.md", "ki-ping.md"):
+        if rest in ("AGENTS.md", "ki-ping.md", "neu.md"):
             erg[rest] = d
         elif rest.startswith(".claude/skills/ki-ping/"):
             erg["skills/ki-ping/" + rest[len(".claude/skills/ki-ping/"):]] = d
@@ -126,4 +126,13 @@ def test_release_eigene_signatur_geprueft(tmp_path, keys, aufbau, art):
     """spec/05 „Release bei Jan“ 3: Schlüssel nicht in allowed_signers des Repos → release.py schlägt fehl."""
     quelle = quelle_taggen(tmp_path / "quelle", quelldateien(art, 6, keys), f"{art}-v6")
     r, _, _ = release(aufbau, art, 6, quelle, keys["fremd"][0], tmp_path / "aus")
+    assert r.returncode != 0
+
+
+def test_release_methode_ohne_neu_md(tmp_path, keys, aufbau):
+    """spec/05 „Paket“ (D35): fehlt neu.md im Methoden-Tag, lehnt release.py ab."""
+    dateien = methode_quelle(8)
+    dateien.pop(f"{METHODE_QUELLE}/neu.md")
+    quelle = quelle_taggen(tmp_path / "quelle", dateien, "methode-v8")
+    r, _, _ = release(aufbau, "methode", 8, quelle, keys["ki-ping"][0], tmp_path / "aus")
     assert r.returncode != 0

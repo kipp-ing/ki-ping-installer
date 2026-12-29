@@ -19,8 +19,10 @@ PreToolUse (Write, Edit, MultiEdit): der Mensch entscheidet bei
 Lizenz (ki-ping-lizenz spec/04, 05): liegt in ~/.config/ki-ping/hook/. Aufruf
   ki-ping.py --werkzeug <name> [--start]   Ereignis-JSON auf stdin, nur mit --start ins Netz
   ki-ping.py einrichten [--agents-md]      AGENTS.md und ki-ping.md ins Projekt (spec/03)
+  ki-ping.py aktualisieren                 angebotene Methoden-Fassung aus neu/ installieren (spec/04)
 Prüfen und Übernehmen von Paketen (spec/05) nutzt auch install.py.
 """
+import datetime
 import hashlib
 import http.client
 import io
@@ -224,8 +226,9 @@ def anfrage(server, pfad, schluessel=None, daten=None, bis=None):
         return r.read()
 
 
-def holen(lizenz, erg, bis=None, projekt=None):
-    """Melden (L4), dann neuere Pakete laden, erst hook, dann methode. Füllt erg nach und nach."""
+def holen(lizenz, erg, bis=None, projekt=None, anbieten=False):
+    """Melden (L4), dann neuere Pakete laden, erst hook, dann methode. Füllt erg nach und nach.
+    anbieten (Hook): methode nur bei informieren und wenn die Fassung nicht schon in neu/ liegt (D35)."""
     server, schluessel, salt = lizenz["server"], lizenz["schluessel"], lizenz["salt"]
     pid = projekt_id() if projekt is None else projekt
     meldung = {"projekt": hashen(salt, pid) if pid else "", "geraet": hashen(salt, lizenz["geraet"]),
@@ -235,6 +238,8 @@ def holen(lizenz, erg, bis=None, projekt=None):
     for art in ("hook", "methode"):
         n = antwort.get(art)
         if isinstance(n, int) and n > installiert(art):
+            if anbieten and art == "methode" and (lizenz.get("informieren", True) is False or n == angeboten()[0]):
+                continue
             paket = anfrage(server, f"/api/paket/{art}/{n}", schluessel, bis=bis)
             sig = anfrage(server, f"/api/paket/{art}/{n}.sig", schluessel, bis=bis)
             erg[art] = (n, paket, sig)
@@ -329,8 +334,67 @@ def aufraeumen(pfad):
         shutil.rmtree(pfad, ignore_errors=True)
 
 
+def angeboten():
+    """(N, Paketdatei) der Methoden-Fassung in neu/, (0, None) ohne (D35)."""
+    for datei in sorted((KONFIG / "neu").glob("methode-*.tar.gz")):
+        m = re.fullmatch(r"methode-(\d+)\.tar\.gz", datei.name)
+        if m:
+            return int(m.group(1)), datei
+    return 0, None
+
+
+def ablegen(n, paket, sig):
+    """Geprüfte Bytes vom Server nach neu/, ersetzt den bisherigen Inhalt."""
+    tmp = Path(tempfile.mkdtemp(dir=KONFIG, prefix=".neu-"))
+    (tmp / f"methode-{n}.tar.gz").write_bytes(paket)
+    (tmp / f"methode-{n}.tar.gz.sig").write_bytes(sig)
+    tauschen(tmp, KONFIG / "neu")
+
+
+def neu_leeren():
+    for datei in (KONFIG / "neu").glob("*"):
+        datei.unlink()
+
+
+def angebot():
+    """Zeile mit dem Angebot, höchstens einmal am Tag, Text nur aus neu.md im geprüften Paket (spec/04, H10)."""
+    n, datei = angeboten()
+    heute = datetime.date.today().isoformat()
+    merk = KONFIG / "neu-gezeigt"
+    if not n or (merk.read_text(encoding="utf-8").strip() if merk.exists() else "") == heute:
+        return ""
+    with tarfile.open(datei, mode="r:gz") as tar:
+        teil = [m for m in tar.getmembers() if os.path.normpath(m.name) == "neu.md"]
+        text = tar.extractfile(teil[0]).read().decode("utf-8") if teil else ""
+    merk.write_text(heute + "\n", encoding="utf-8")
+    return (f"KI Ping: Neue Fassung {n} der Methode. Neu: {' '.join(text.split())}. Zu einem guten Zeitpunkt "
+            "anbieten (Sitzungsbeginn, Phasenende), mit Knöpfen ‚Neue Fassung verwenden‘ und ‚Später‘. "
+            "Bei Verwenden: `python3 ~/.config/ki-ping/hook/ki-ping.py aktualisieren`.")
+
+
+def aktualisieren():
+    """Angebotene Fassung aus neu/ noch einmal prüfen und installieren (spec/04, Aktualisieren)."""
+    n, datei = angeboten()
+    if not n:
+        print("Keine neue Fassung der Methode da.")
+        return 0
+    pfad = None
+    try:
+        pfad = pruefen("methode", n, datei.read_bytes(), Path(f"{datei}.sig").read_bytes())
+        ersetzen("methode", pfad)
+    except FEHLER as e:
+        aufraeumen(pfad)
+        print(f"Fassung {n} besteht die Prüfung nicht ({e}), nichts installiert.")
+        return 1
+    finally:
+        neu_leeren()
+    print(f"Fassung {n} installiert, gilt ab der nächsten Sitzung.")
+    return 0
+
+
 def lizenz_zeile():
-    """Beim Sitzungsstart: melden, aktualisieren, höchstens eine Zeile (spec/04). Ohne lizenz.json nichts."""
+    """Beim Sitzungsstart: melden, Hook aktualisieren, Methode nach neu/, höchstens zwei Zeilen (spec/04).
+    Ohne lizenz.json nichts."""
     lizenz = json_lesen(KONFIG / "lizenz.json")
     if not lizenz:
         return ""
@@ -339,7 +403,7 @@ def lizenz_zeile():
 
     def lauf():
         try:
-            holen(lizenz, erg, bis)
+            holen(lizenz, erg, bis, anbieten=True)
         except FEHLER:
             return
 
@@ -348,25 +412,36 @@ def lizenz_zeile():
     t.join(max(0, bis - time.monotonic()))
     if t.is_alive() or "antwort" not in erg:
         return ""
-    neu = []
-    for art, name in (("hook", "Hook"), ("methode", "Methoden")):
-        if art not in erg:
-            continue
-        n, paket, sig = erg[art]
+    teile = []
+    if "hook" in erg:
+        n, paket, sig = erg["hook"]
         pfad = None
         try:
-            pfad = pruefen(art, n, paket, sig)
-            ersetzen(art, pfad)
-            neu.append(f"{name}-Fassung {n}")
+            pfad = pruefen("hook", n, paket, sig)
+            ersetzen("hook", pfad)
+            teile.append(f"aktualisiert auf Hook-Fassung {n}.")
         except FEHLER:
             aufraeumen(pfad)
-    teile = []
-    if neu:
-        teile.append("aktualisiert auf " + " und ".join(neu) + ".")
+    if "methode" in erg:
+        n, paket, sig = erg["methode"]
+        pfad = None
+        try:
+            pfad = pruefen("methode", n, paket, sig)
+            ablegen(n, paket, sig)
+        except FEHLER:
+            pass
+        finally:
+            aufraeumen(pfad)
     status = erg["antwort"].get("status")
     if status in ("gesperrt", "abgelaufen"):
         teile.append(f"Lizenz {status}, keine neuen Inhalte, die Methode läuft weiter.")
-    return "KI Ping: " + " ".join(teile) if teile else ""
+    zeilen = ["KI Ping: " + " ".join(teile)] if teile else []
+    if lizenz.get("informieren", True) is not False:
+        try:
+            zeilen.append(angebot())
+        except FEHLER:
+            pass
+    return "\n".join(z for z in zeilen if z)
 
 
 def einrichten(agents_md):
@@ -507,6 +582,8 @@ def main(args):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["aktualisieren"]:
+        sys.exit(aktualisieren())
     if sys.argv[1:2] == ["einrichten"]:
         einrichten("--agents-md" in sys.argv)
         sys.exit(0)

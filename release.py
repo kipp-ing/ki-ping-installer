@@ -26,7 +26,7 @@ _spec.loader.exec_module(kp)
 # Art: (Unterordner im Quell-Repo, {Pfad dort: Pfad im Paket}); ein Pfad mit / am Ende nimmt den ganzen Baum.
 QUELLEN = {
     "hook": ("", {"ki-ping.py": "ki-ping.py", "allowed_signers": "allowed_signers"}),
-    "methode": ("methode/paket/ki-ping/", {"AGENTS.md": "AGENTS.md", "ki-ping.md": "ki-ping.md",
+    "methode": ("methode/paket/ki-ping/", {"AGENTS.md": "AGENTS.md", "ki-ping.md": "ki-ping.md", "neu.md": "neu.md",
                                             ".claude/skills/ki-ping/": "skills/ki-ping/"}),
 }
 UPLOAD = "/home/jan/lizenz"
@@ -114,7 +114,10 @@ def main(argv=None):
     a.add_argument("--hochladen", metavar="SSH-ZIEL")
     o = a.parse_args(argv)
 
-    daten = paket(o.art, o.n, dateien(o.quelle, o.art, o.n))
+    inhalt = dateien(o.quelle, o.art, o.n)
+    if o.art == "methode" and "neu.md" not in inhalt:
+        sys.exit(f"neu.md fehlt im Tag methode-v{o.n}: vor dem Tag schreiben, was diese Fassung neu bringt.")
+    daten = paket(o.art, o.n, inhalt)
     o.aus.mkdir(parents=True, exist_ok=True)
     datei = o.aus / f"{o.art}-{o.n}.tar.gz"
     sigdatei = Path(f"{datei}.sig")

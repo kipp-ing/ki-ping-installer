@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import pty
 import shutil
 import subprocess
 import sys
@@ -139,9 +140,23 @@ def hook_dateien(fassung, allowed_signers):
     return {"ki-ping.py": (py, 0o755), "allowed_signers": (allowed_signers, 0o644)}
 
 
+def neu_md(fassung):
+    """neu.md: zwei Zeilen, je Fassung verschieden (spec/05 „Paket“, D35)."""
+    return f"Rückfragen kürzer in Fassung {fassung}\nPhasen neu sortiert, Fassung {fassung}\n".encode()
+
+
+def neu_zeile(fassung):
+    """Angebotszeile des Hooks (spec/04 Schritt 5), neu.md mit Leerzeichen statt Zeilenumbrüchen."""
+    neu = neu_md(fassung).decode().strip().replace("\n", " ")
+    return (f"Neue Fassung {fassung} der Methode. Neu: {neu}. Zu einem guten Zeitpunkt anbieten "
+            "(Sitzungsbeginn, Phasenende), mit Knöpfen ‚Neue Fassung verwenden‘ und ‚Später‘. "
+            "Bei Verwenden: `python3 ~/.config/ki-ping/hook/ki-ping.py aktualisieren`.")
+
+
 def methode_dateien(fassung):
-    """Methoden-Paket: Skill, eine Phasendatei, eine Datei nur dieser Fassung, Vorlagen."""
+    """Methoden-Paket: Skill, eine Phasendatei, eine Datei nur dieser Fassung, Vorlagen, neu.md."""
     return {
+        "neu.md": (neu_md(fassung), 0o644),
         f"{SKILLS}/SKILL.md": (f"# Skill ki-ping, Fassung {fassung}\r\n".encode(), 0o644),
         f"{SKILLS}/phasen/umsetzung.md": (f"# Umsetzung {fassung}\n".encode(), 0o644),
         f"{SKILLS}/nur-{fassung}.md": (f"nur in Fassung {fassung}\r\n".encode(), 0o644),
@@ -278,6 +293,10 @@ class Umgebung:
         return self.konfig / "hook" / "ki-ping.py"
 
     @property
+    def neu(self):
+        return self.konfig / "neu"
+
+    @property
     def skills(self):
         return self.home / ".agents" / "skills" / "ki-ping"
 
@@ -330,10 +349,33 @@ class Umgebung:
                 (b / name).symlink_to(ziel)
         return {"PATH": str(b)}
 
-    def installieren(self, code, cwd=None, env=None, timeout=60):
-        return subprocess.run([PY, str(self.repo / "install.py"), code], cwd=str(cwd or self.tmp),
+    def installieren(self, code, cwd=None, env=None, timeout=60, antwort=None):
+        """antwort: None ohne Terminal (stdin leer), sonst diese Eingabe über ein Terminal (pty)."""
+        befehl = [PY, str(self.repo / "install.py"), code]
+        kw = {"cwd": str(cwd or self.tmp), "env": {**self.env, **(env or {})},
+              "capture_output": True, "text": True, "timeout": timeout}
+        if antwort is None:
+            return subprocess.run(befehl, stdin=subprocess.DEVNULL, **kw)
+        haupt, neben = pty.openpty()
+        try:
+            os.write(haupt, (antwort + "\n").encode())
+            return subprocess.run(befehl, stdin=neben, **kw)
+        finally:
+            os.close(haupt)
+            os.close(neben)
+
+    def informieren(self, wert):
+        """`informieren` in lizenz.json setzen, None: Schlüssel entfernen."""
+        d = self.lizenz()
+        d.pop("informieren", None)
+        if wert is not None:
+            d["informieren"] = wert
+        self.lizenz_json.write_text(json.dumps(d))
+
+    def aktualisieren(self, env=None):
+        return subprocess.run([PY, str(self.hook_py), "aktualisieren"], cwd=str(self.tmp),
                               env={**self.env, **(env or {})}, stdin=subprocess.DEVNULL,
-                              capture_output=True, text=True, timeout=timeout)
+                              capture_output=True, text=True, timeout=30)
 
     def hook(self, ereignis, projekt, start=False, werkzeug="claude", daten=None, env=None,
              skript=None, timeout=20):
@@ -424,6 +466,7 @@ def methode_quelle(fassung):
     """Methoden-Quelle (ki-ping-schulung): das Paket wie heute unter methode/paket/ki-ping/."""
     q = METHODE_QUELLE
     return {
+        f"{q}/neu.md": (neu_md(fassung), 0o644),
         f"{q}/AGENTS.md": (f"# AGENTS.md Vorlage {fassung}\n".encode(), 0o644),
         f"{q}/ki-ping.md": (f"# KI Ping: Stand\r\n\r\nphase: struktur\r\n# {fassung}\r\n".encode(), 0o644),
         f"{q}/README.md": (b"# Paket\n", 0o644),

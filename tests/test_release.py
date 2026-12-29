@@ -1,7 +1,8 @@
 """Prüfen beim Nutzer: spec/05-release.md, R1–R8, je Szenario Installer und Hook (Integration).
 
 Weg „hook“: installiert sind hook 1 und methode 1, der Server bietet eine Fassung 2 einer Art an,
-der Hook startet. Weg „installer“: der Server bietet Fassung 1 an, der Installer läuft.
+der Hook startet, bei Art methode danach `aktualisieren` (D35: Start legt sie nur nach neu/).
+Nicht installiert heißt dann auch: nichts in neu/. Weg „installer“: der Server bietet Fassung 1 an, der Installer läuft.
 """
 import pytest
 from helfer import SKILLS, abbild, dateien_unter, paket_bauen, sonder, tar_dateien
@@ -47,6 +48,8 @@ class Lauf:
         self.vorher = zustand(self.u)
         if self.weg == "hook":
             self.r, _ = self.u.hook("SessionStart", self.projekt, start=True, env=env)
+            if self.art == "methode":
+                self.u.aktualisieren(env=env)
         else:
             self.r = self.u.installieren(self.u.stub.code(), env=env)
         return self.r
@@ -218,6 +221,8 @@ def test_R8_neuer_schluessel(u):
     u.veroeffentlichen("methode", 3, schluessel="neu")
     r, _ = u.hook("SessionStart", lauf.projekt, start=True)
     assert r.returncode == 0, r.stderr
+    r = u.aktualisieren()
+    assert r.returncode == 0, r.stdout + r.stderr
     assert u.fassung("methode") == 3
 
 

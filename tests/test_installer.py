@@ -1,4 +1,4 @@
-"""Installer und Projekt einrichten: spec/03-installer.md, I1–I10."""
+"""Installer und Projekt einrichten: spec/03-installer.md, I1–I11."""
 import json
 import os
 import re
@@ -239,3 +239,33 @@ def test_I5_kaputte_konfiguration_bleibt(u, name):
     u.werkzeug_konfig(name).write_bytes(kaputt)
     u.installieren(u.stub.code())
     assert u.werkzeug_konfig(name).read_bytes() == kaputt
+
+
+FRAGE = "Möchtest du über neue Fassungen der Methode informiert werden? [J/n]"
+
+
+@pytest.mark.parametrize("antwort,erwartet", [("n", False), ("nein", False), ("", True), ("j", True)])
+def test_I11_informieren_gefragt(u, antwort, erwartet):
+    bereit(u, "claude")
+    r = u.installieren(u.stub.code(), antwort=antwort)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert FRAGE in r.stdout + r.stderr, r.stdout + r.stderr
+    assert u.lizenz()["informieren"] is erwartet
+
+
+def test_I11_ohne_terminal_ja(u):
+    bereit(u, "claude")
+    r = u.installieren(u.stub.code())
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert u.lizenz()["informieren"] is True
+
+
+def test_I11_zweiter_lauf_ueberschreibt(u):
+    bereit(u, "claude")
+    r = u.installieren(u.stub.code(), antwort="j")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert u.lizenz()["informieren"] is True
+    r = u.installieren(u.stub.code(), antwort="n")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert FRAGE in r.stdout + r.stderr, r.stdout + r.stderr
+    assert u.lizenz()["informieren"] is False

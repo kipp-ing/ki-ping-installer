@@ -22,6 +22,7 @@ class Stub:
         self.signaturen = {}       # (art, fassung) -> bytes
         self.verzoegerung = 0.0    # Sekunden, jede Anfrage
         self.verzoegerung_paket = 0.0
+        self.zusatz = {}           # weitere Felder in der Antwort auf melden (H10)
         self.fehler = None         # HTTP-Code für jede API-Antwort
         self.abbrechen = set()     # Pfade, deren Download mittendrin abbricht
         self.anfragen = []         # {methode, pfad, kopf, body}
@@ -110,7 +111,7 @@ class Stub:
         if not self._gueltiger_schluessel(h):
             return self._senden(h, 401, b"{}")
         methode = self.fassung["methode"] if self.status == "gueltig" else None
-        return self._json(h, 200, {"status": self.status, "hook": self.fassung["hook"],
+        return self._json(h, 200, {**self.zusatz, "status": self.status, "hook": self.fassung["hook"],
                                    "methode": methode})
 
     def _paket(self, h, art, fassung, sig):

@@ -121,6 +121,21 @@ WERKZEUGE = [("Claude Code", ".claude", claude), ("Codex CLI", ".codex", codex),
              ("Gemini CLI", ".gemini", gemini), ("Copilot", ".copilot", copilot)]
 
 
+def lizenz_schreiben(lizenz):
+    fd = os.open(kp.KONFIG / "lizenz.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(lizenz, f, indent=2)
+    os.chmod(kp.KONFIG / "lizenz.json", 0o600)
+
+
+def informieren():
+    """Frage nach neuen Methoden-Fassungen (D35), ohne Terminal Ja."""
+    if not sys.stdin.isatty():
+        return True
+    antwort = input("Möchtest du über neue Fassungen der Methode informiert werden? [J/n] ")
+    return antwort.strip().lower() not in ("n", "nein")
+
+
 def abbruch(text):
     print(f"Abbruch: {text}")
     return 1
@@ -146,10 +161,7 @@ def main(args):
     alt = kp.json_lesen(kp.KONFIG / "lizenz.json")
     lizenz = {"server": server, "schluessel": antwort["schluessel"], "salt": antwort["salt"],
               "geraet": alt.get("geraet") or secrets.token_hex(16)}
-    fd = os.open(kp.KONFIG / "lizenz.json", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        json.dump(lizenz, f, indent=2)
-    os.chmod(kp.KONFIG / "lizenz.json", 0o600)
+    lizenz_schreiben(lizenz)
     if not (kp.KONFIG / "allowed_signers").exists():
         shutil.copyfile(HIER / "allowed_signers", kp.KONFIG / "allowed_signers")
 
@@ -180,6 +192,8 @@ def main(args):
                 print(f"{name} übersprungen: {e.args[0]} ist kein lesbares JSON, bitte von Hand prüfen.")
                 continue
             eingetragen.append(name)
+    lizenz["informieren"] = informieren()
+    lizenz_schreiben(lizenz)
     print(f"Installiert: Hook Fassung {kp.installiert('hook')}, Methode Fassung {kp.installiert('methode')}. "
           f"Hook eingetragen für: {', '.join(eingetragen) or 'kein Werkzeug gefunden'}.")
     print("Im Projekt dem Agenten sagen: „Richte die KI-Ping-Methode ein.“")

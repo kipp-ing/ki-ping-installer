@@ -234,6 +234,8 @@ def holen(lizenz, erg, bis=None, projekt=None, anbieten=False):
     meldung = {"projekt": hashen(salt, pid) if pid else "", "geraet": hashen(salt, lizenz["geraet"]),
                "hook": installiert("hook"), "methode": installiert("methode")}
     antwort = json.loads(anfrage(server, "/api/melden", schluessel, meldung, bis))
+    if not isinstance(antwort, dict):
+        raise Abgelehnt("Antwort ist kein Objekt")
     erg["antwort"] = antwort
     for art in ("hook", "methode"):
         n = antwort.get(art)
@@ -361,7 +363,7 @@ def angebot():
     n, datei = angeboten()
     heute = datetime.date.today().isoformat()
     merk = KONFIG / "neu-gezeigt"
-    if not n or (merk.read_text(encoding="utf-8").strip() if merk.exists() else "") == heute:
+    if n <= installiert("methode") or (merk.read_text(encoding="utf-8").strip() if merk.exists() else "") == heute:
         return ""
     with tarfile.open(datei, mode="r:gz") as tar:
         teil = [m for m in tar.getmembers() if os.path.normpath(m.name) == "neu.md"]

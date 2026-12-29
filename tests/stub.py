@@ -23,6 +23,7 @@ class Stub:
         self.verzoegerung = 0.0    # Sekunden, jede Anfrage
         self.verzoegerung_paket = 0.0
         self.zusatz = {}           # weitere Felder in der Antwort auf melden (H10)
+        self.melden_roh = None     # roher Body der Antwort auf melden, Code 200 (H4)
         self.fehler = None         # HTTP-Code für jede API-Antwort
         self.abbrechen = set()     # Pfade, deren Download mittendrin abbricht
         self.anfragen = []         # {methode, pfad, kopf, body}
@@ -110,6 +111,8 @@ class Stub:
     def _melden(self, h, body):
         if not self._gueltiger_schluessel(h):
             return self._senden(h, 401, b"{}")
+        if self.melden_roh is not None:
+            return self._senden(h, 200, self.melden_roh)
         methode = self.fassung["methode"] if self.status == "gueltig" else None
         return self._json(h, 200, {**self.zusatz, "status": self.status, "hook": self.fassung["hook"],
                                    "methode": methode})

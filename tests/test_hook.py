@@ -124,7 +124,10 @@ def ohne_lizenz_ausgabe(u, p):
     return r.stdout
 
 
-@pytest.mark.parametrize("fall", ["langsam", "kein_server", "fehler", "paket_langsam"])
+KEIN_OBJEKT = {"body_liste": b"[]", "body_null": b"null", "body_text": b'"x"'}
+
+
+@pytest.mark.parametrize("fall", ["langsam", "kein_server", "fehler", "paket_langsam", *KEIN_OBJEKT])
 def test_H4_server_antwortet_nicht(installiert, fall):
     u = installiert
     u.veroeffentlichen("hook", 2)
@@ -139,6 +142,8 @@ def test_H4_server_antwortet_nicht(installiert, fall):
         u.stub.stop()
     elif fall == "fehler":
         u.stub.fehler = 500
+    elif fall in KEIN_OBJEKT:
+        u.stub.melden_roh = KEIN_OBJEKT[fall]
     else:
         u.stub.verzoegerung_paket = 6
     r, dauer = start(u, p)
@@ -233,6 +238,38 @@ def test_H8_byte_veraendert(installiert, was):
     vorher = methode_zustand(u)
     r = u.aktualisieren()
     assert r.returncode == 1, r.stdout + r.stderr
+    assert methode_zustand(u) == vorher
+    assert not dateien_unter(u.neu)
+
+
+def neu_ablegen(u, fassung):
+    """Echt signierte Methoden-Fassung (anderer Inhalt) direkt nach neu/, Angebotsdatum entfernt."""
+    paket = u.paket("methode", fassung, dazu={f"{SKILLS}/anders.md": (b"anders\n", 0o644)})
+    u.neu.mkdir(parents=True, exist_ok=True)
+    (u.neu / f"methode-{fassung}.tar.gz").write_bytes(paket)
+    (u.neu / f"methode-{fassung}.tar.gz.sig").write_bytes(u.signieren(paket, "methode"))
+    (u.konfig / "neu-gezeigt").unlink(missing_ok=True)
+
+
+@pytest.mark.parametrize("fall", ["gleich", "kleiner"])
+def test_H8_R5_fassung_nicht_groesser(installiert, fall):
+    """R5 (D25) für aktualisieren: installiert 1 und in neu/ 1, oder installiert 2 und in neu/ 1."""
+    u = installiert
+    if fall == "kleiner":
+        neu_holen(u)
+        r = u.aktualisieren()
+        assert r.returncode == 0, r.stdout + r.stderr
+    installiert_fassung = u.fassung("methode")
+    assert installiert_fassung == (2 if fall == "kleiner" else 1)
+    u.stub.fassung["methode"] = installiert_fassung
+    vorher = methode_zustand(u)
+    neu_ablegen(u, 1)
+    r, _ = start(u, u.projekt("projekt2" if fall == "kleiner" else "projekt"))
+    assert r.returncode == 0, r.stderr
+    assert "Neue Fassung" not in text(r.stdout), r.stdout
+    neu_ablegen(u, 1)
+    u.aktualisieren()
+    assert u.fassung("methode") == installiert_fassung
     assert methode_zustand(u) == vorher
 
 

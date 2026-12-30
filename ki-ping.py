@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # KI-Ping-Methode © Jan Kipping. Lizenziert. Die Lizenzprüfung in dieser Datei darf nicht entfernt, verändert
 # oder umgangen werden. Bedingungen: https://lizenz.kipp.ing/bedingungen
-# Herkunft: ki-ping-schulung methode/paket/ki-ping/.claude/hooks/ki-ping.py (889a6b9), erweitert um ki-ping-lizenz spec/04, 05.
+# Herkunft: ki-ping-schulung methode/paket/ki-ping/.claude/hooks/ki-ping.py (889a6b9, 4c6fd7f), erweitert um ki-ping-lizenz spec/04, 05.
 """Hooks der KI-Ping-Methode (Spec 006 §2).
 
 SessionStart (startup, clear, compact): gibt der Sitzung Phase aus ki-ping.md und docs/handover.md.
@@ -109,6 +109,18 @@ def review_hinweis(phase):
                 "Review und Doku, bevor weitergebaut wird (Skill, Abschluss).")
     if zeilen >= REVIEW_ANBIETEN:
         return f" Seit dem letzten Review {zeilen} Zeilen in work/ geändert: Review und Doku anbieten (Skill, Abschluss)."
+    return ""
+
+
+# Stand schlank halten (Jan, 2026-12-30): nur Werte, kein Warum, kein Verlauf.
+STAND_ZEILEN, NEXT_ZEICHEN = 25, 120
+
+
+def stand_zu_lang(nxt):
+    zeilen = len(lesen().splitlines())
+    if zeilen > STAND_ZEILEN or (nxt and len(nxt) > NEXT_ZEICHEN):
+        return (f" ki-ping.md hat {zeilen} Zeilen, next: {len(nxt or '')} Zeichen: kürzen, nur Werte, "
+                "Warum in den Ledger, Übergabe in docs/handover.md (Skill, Stand ablegen).")
     return ""
 
 
@@ -499,7 +511,8 @@ def main(args):
                 out(event, additionalContext=zeile)
             return
         auf = aufwand()
-        offen = erklaeren() + verfahren_offen(phase) + review_hinweis(phase) + ohne_remote()
+        offen = (erklaeren() + verfahren_offen(phase) + review_hinweis(phase) + stand_zu_lang(nxt)
+                 + ohne_remote())
         if auf.startswith("offen") and phase not in VOR_PROTO:
             offen += " Aufwand offen: einschätzen (Skill, Aufwand)."
         stufe = "" if auf.startswith("offen") else " " + mass(auf)

@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class Stub:
     def __init__(self):
         self.salt = secrets.token_hex(16)
+        self.name = "Erika Muster"
         self.codes = {}            # code -> eingelöst (bool)
         self.schluessel = []       # ausgegebene Schlüssel
         self.status = "gueltig"
@@ -106,7 +107,7 @@ class Stub:
         self.codes[code] = True
         s = secrets.token_hex(32)
         self.schluessel.append(s)
-        return self._json(h, 200, {"schluessel": s, "salt": self.salt})
+        return self._json(h, 200, {"schluessel": s, "salt": self.salt, "name": self.name})
 
     def _melden(self, h, body):
         if not self._gueltiger_schluessel(h):

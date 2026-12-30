@@ -315,8 +315,8 @@ class Umgebung:
         return json.loads(self.lizenz_json.read_text())
 
     def geraete_id(self):
-        """Der Wert in lizenz.json, der weder Server, Schlüssel noch Salt ist (Annahme: genau einer)."""
-        bekannt = {self.stub.url, self.stub.salt, *self.stub.schluessel}
+        """Der Wert in lizenz.json, der weder Server, Schlüssel, Salt noch Name ist (Annahme: genau einer)."""
+        bekannt = {self.stub.url, self.stub.salt, self.stub.name, *self.stub.schluessel}
         rest = [v for v in self.lizenz().values() if isinstance(v, str) and v not in bekannt]
         assert len(rest) == 1, f"Geräte-ID in lizenz.json nicht eindeutig: {rest}"
         return rest[0]
@@ -349,16 +349,16 @@ class Umgebung:
                 (b / name).symlink_to(ziel)
         return {"PATH": str(b)}
 
-    def installieren(self, code, cwd=None, env=None, timeout=60, antwort=None):
-        """antwort: None ohne Terminal (stdin leer), sonst diese Eingabe über ein Terminal (pty)."""
+    def installieren(self, code, cwd=None, env=None, timeout=60, antwort="", bedingungen="ja", terminal=True):
+        """Über ein Terminal (pty): bedingungen, dann antwort (informieren). terminal=False: stdin leer."""
         befehl = [PY, str(self.repo / "install.py"), code]
         kw = {"cwd": str(cwd or self.tmp), "env": {**self.env, **(env or {})},
               "capture_output": True, "text": True, "timeout": timeout}
-        if antwort is None:
+        if not terminal:
             return subprocess.run(befehl, stdin=subprocess.DEVNULL, **kw)
         haupt, neben = pty.openpty()
         try:
-            os.write(haupt, (antwort + "\n").encode())
+            os.write(haupt, f"{bedingungen}\n{antwort}\n".encode())
             return subprocess.run(befehl, stdin=neben, **kw)
         finally:
             os.close(haupt)
@@ -493,3 +493,8 @@ def release(ordner, art, fassung, quelle, schluessel, aus):
                        env=git_env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
     paket = Path(aus) / f"{art}-{fassung}.tar.gz"
     return r, paket, Path(str(paket) + ".sig")
+
+
+def lizenziert(u):
+    """lizenziert-fuer.md, wie Installer und aktualisieren sie neben die Skills schreiben (spec/03, D39)."""
+    return {"lizenziert-fuer.md": f"Lizenziert für {u.stub.name}, siehe LIZENZ.md.\n".encode()}

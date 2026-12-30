@@ -3,7 +3,7 @@ import json
 import shutil
 
 import pytest
-from helfer import (
+from helfer import (lizenziert, 
     ALT_PAKET,
     HOOK_PY,
     SKILLS,
@@ -223,7 +223,7 @@ def test_H8_aktualisieren(installiert):
     assert AKTUALISIERT in r.stdout, r.stdout
     assert u.fassung("methode") == 2
     assert dateien_unter(u.konfig / "methode") == tar_dateien(paket)
-    assert dateien_unter(u.skills) == skills_aus(paket)
+    assert dateien_unter(u.skills) == {**skills_aus(paket), **lizenziert(u)}
     assert not dateien_unter(u.neu)
 
 
@@ -240,6 +240,7 @@ def test_H8_byte_veraendert(installiert, was):
     assert r.returncode == 1, r.stdout + r.stderr
     assert methode_zustand(u) == vorher
     assert not dateien_unter(u.neu)
+    assert (u.skills / "lizenziert-fuer.md").read_bytes() == lizenziert(u)["lizenziert-fuer.md"]
 
 
 def neu_ablegen(u, fassung):

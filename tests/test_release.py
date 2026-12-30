@@ -5,7 +5,7 @@ der Hook startet, bei Art methode danach `aktualisieren` (D35: Start legt sie nu
 Nicht installiert heißt dann auch: nichts in neu/. Weg „installer“: der Server bietet Fassung 1 an, der Installer läuft.
 """
 import pytest
-from helfer import SKILLS, abbild, dateien_unter, paket_bauen, sonder, tar_dateien
+from helfer import SKILLS, abbild, dateien_unter, lizenziert, paket_bauen, sonder, tar_dateien
 
 ARTEN = ["hook", "methode"]
 WEGE = ["hook", "installer"]
@@ -94,7 +94,7 @@ def test_R1_echtes_paket_byte_genau(lauf):
     assert dateien_unter(u.konfig / lauf.art) == tar_dateien(paket)
     if lauf.art == "methode":
         skills = {n[len(SKILLS) + 1:]: b for n, b in tar_dateien(paket).items() if n.startswith(SKILLS + "/")}
-        assert dateien_unter(u.skills) == skills
+        assert dateien_unter(u.skills) == {**skills, **lizenziert(u)}
     else:
         assert (u.konfig / "allowed_signers").read_bytes() == tar_dateien(paket)["allowed_signers"]
 

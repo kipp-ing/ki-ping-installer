@@ -129,11 +129,19 @@ def lizenz_schreiben(lizenz):
 
 
 def informieren():
-    """Frage nach neuen Methoden-Fassungen (D35), ohne Terminal Ja."""
-    if not sys.stdin.isatty():
-        return True
+    """Frage nach neuen Methoden-Fassungen (D35)."""
     antwort = input("Möchtest du über neue Fassungen der Methode informiert werden? [J/n] ")
     return antwort.strip().lower() not in ("n", "nein")
+
+
+def bedingungen(server):
+    """Bestätigung der Lizenzbedingungen vor dem Einlösen (D40), ohne Terminal Nein."""
+    print(f"Lizenzbedingungen: {server.rstrip('/')}/bedingungen\nDie Methode hilft beim strukturierten Vorgehen, "
+          "sie ersetzt aber nicht das Denken. Die Verantwortung für alles, was damit entsteht, bleibt bei dir "
+          "(Abschnitt Verantwortung).")
+    if not sys.stdin.isatty():
+        return False
+    return input("Akzeptierst du die Lizenzbedingungen? [ja/N] ").strip().lower() == "ja"
 
 
 def abbruch(text):
@@ -150,6 +158,8 @@ def main(args):
     if not shutil.which("ssh-keygen"):
         return abbruch("ssh-keygen fehlt, damit werden die Pakete geprüft. Bitte OpenSSH installieren, "
                        "der Link bleibt gültig.")
+    if not bedingungen(server):
+        return abbruch("Lizenzbedingungen nicht akzeptiert (Bestätigung im Terminal nötig), der Link bleibt gültig.")
     try:
         antwort = json.loads(kp.anfrage(server, "/api/einloesen", daten={"code": args[0]}))
     except urllib.error.HTTPError:
@@ -160,6 +170,7 @@ def main(args):
     kp.KONFIG.mkdir(parents=True, exist_ok=True)
     alt = kp.json_lesen(kp.KONFIG / "lizenz.json")
     lizenz = {"server": server, "schluessel": antwort["schluessel"], "salt": antwort["salt"],
+              "name": antwort.get("name", ""),
               "geraet": alt.get("geraet") or secrets.token_hex(16)}
     lizenz_schreiben(lizenz)
     if not (kp.KONFIG / "allowed_signers").exists():

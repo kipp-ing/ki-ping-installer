@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# KI-Ping-Methode © Jan Kipping. Lizenziert. Die Lizenzprüfung in dieser Datei darf nicht entfernt, verändert
+# oder umgangen werden. Bedingungen: https://lizenz.kipp.ing/bedingungen
 # Herkunft: ki-ping-schulung methode/paket/ki-ping/.claude/hooks/ki-ping.py (889a6b9), erweitert um ki-ping-lizenz spec/04, 05.
 """Hooks der KI-Ping-Methode (Spec 006 §2).
 
@@ -325,6 +327,8 @@ def ersetzen(art, neu):
         SKILLS.parent.mkdir(parents=True, exist_ok=True)
         tmp = SKILLS.parent / f".ki-ping-{secrets.token_hex(4)}"
         shutil.copytree(neu / "skills" / "ki-ping", tmp)
+        name = " ".join("".join(z if z.isprintable() else " " for z in str(json_lesen(KONFIG / "lizenz.json").get("name", ""))).split())[:100]
+        (tmp / "lizenziert-fuer.md").write_text(f"Lizenziert für {name}, siehe LIZENZ.md.\n", encoding="utf-8")
         tauschen(neu, ziel)
         tauschen(tmp, SKILLS)
     else:

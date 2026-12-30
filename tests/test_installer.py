@@ -5,7 +5,7 @@ import re
 import stat
 
 import pytest
-from helfer import (
+from helfer import (lizenziert, 
     ALT_PAKET,
     SKILLS,
     VORLAGEN,
@@ -39,7 +39,7 @@ def test_I1_installation(u):
     assert dateien_unter(u.konfig / "hook") == tar_dateien(hook)
     assert dateien_unter(u.konfig / "methode") == tar_dateien(methode)
     skills = {n[len(SKILLS) + 1:]: b for n, b in tar_dateien(methode).items() if n.startswith(SKILLS + "/")}
-    assert dateien_unter(u.skills) == skills
+    assert dateien_unter(u.skills) == {**skills, **lizenziert(u)}
     link = u.home / ".claude" / "skills" / "ki-ping"
     assert link.is_symlink() and link.resolve() == u.skills.resolve()
 
@@ -253,11 +253,29 @@ def test_I11_informieren_gefragt(u, antwort, erwartet):
     assert u.lizenz()["informieren"] is erwartet
 
 
-def test_I11_ohne_terminal_ja(u):
+@pytest.mark.parametrize("kw", [{"bedingungen": "n"}, {"bedingungen": ""}, {"terminal": False}],
+                         ids=["nein", "leer", "ohne-terminal"])
+def test_I12_bedingungen_nicht_akzeptiert(u, kw):
     bereit(u, "claude")
+    code = u.stub.code()
+    vorher = abbild(u.home)
+    r = u.installieren(code, **kw)
+    assert r.returncode != 0
+    assert "/bedingungen" in r.stdout + r.stderr
+    assert abbild(u.home) == vorher
+    assert not u.stub.api("/api/einloesen")
+    assert u.stub.codes[code] is False
+
+
+def test_I13_name_eine_zeile(u):
+    bereit(u, "claude")
+    u.stub.name = "Erika\nMuster\x1b[31m " + "x" * 200
     r = u.installieren(u.stub.code())
     assert r.returncode == 0, r.stdout + r.stderr
-    assert u.lizenz()["informieren"] is True
+    text = (u.skills / "lizenziert-fuer.md").read_text(encoding="utf-8")
+    assert text.count("\n") == 1 and "\x1b" not in text
+    assert text.startswith("Lizenziert für Erika Muster")
+    assert len(text) < 100 + len("Lizenziert für , siehe LIZENZ.md.\n") + 1
 
 
 def test_I11_zweiter_lauf_ueberschreibt(u):

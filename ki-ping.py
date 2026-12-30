@@ -53,7 +53,7 @@ VOR_SPEC = {"setup", "struktur", "konzept", "erkundung"}
 VOR_PROTO = {"setup", "struktur", "konzept"}
 KONZEPT = {"docs/idee.md", "docs/konzept.md"}
 NACH_KONZEPT = {"spezifikation", "umsetzung", "abnahme"}
-# Übergänge ohne Ja des Menschen (Jan, 2026-12-22; spezifikation ⇄ umsetzung frei, Spec 006 §6.12).
+# Übergänge ohne Ja des Menschen (spezifikation ⇄ umsetzung frei, Spec 006 §6.12).
 AUTOMATISCH = {("struktur", "konzept"), ("spezifikation", "umsetzung"), ("umsetzung", "spezifikation")}
 
 
@@ -112,7 +112,7 @@ def review_hinweis(phase):
     return ""
 
 
-# Stand schlank halten (Jan, 2026-12-30): nur Werte, kein Warum, kein Verlauf.
+# Stand schlank halten: nur Werte, kein Warum, kein Verlauf.
 STAND_ZEILEN, NEXT_ZEICHEN = 25, 120
 
 
